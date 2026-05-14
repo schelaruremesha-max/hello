@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cyan Runner Game</title>
+<style>
+    *{ margin:0; padding:0; box-sizing:border-box;}
+    body{ overflow:hidden; font-family:Arial; background:cyan;}
+    .game{ width:100%; height:100vh; position:relative; background:linear-gradient(to top, cyan, #8fffff); overflow:hidden;}
+   
+    /* ROAD */
+    .road{
+        position:absolute; bottom:0; width:200%; height:120px;
+        background:repeating-linear-gradient( to right, #333 0px, #333 50px, #222 50px, #222 100px );
+        animation:move 0.5s linear infinite;
+    }
+    @keyframes move{ from{transform:translateX(0);} to{transform:translateX(-100px);}}
+
+    /* PLAYER */
+    .player{
+        width:60px; height:60px; position:absolute; bottom:120px; left:80px; font-size:50px;
+        transition: bottom 0.05s linear;
+    }
+
+    /* OBSTACLES */
+    .obstacle{
+        width:40px; height:70px; background:red; position:absolute; bottom:120px;
+        border-radius:10px;
+    }
+    .hole{
+        width:80px; height:30px; background:#222; position:absolute; bottom:90px;
+        border-top: 4px solid #111;
+    }
+    .hill{
+        width:120px; height:50px; background:#222; position:absolute; bottom:120px;
+        border-radius:20px 20px 0 0;
+    }
+
+    /* UI */
+    .ui{ position:absolute; top:10px; left:10px; font-weight:bold; color:#000;}
+    .level-box{ position:absolute; top:10px; right:10px; background:white; padding:10px; border-radius:10px; font-weight:bold;}
+
+    /* GAME OVER */
+    .gameover{
+        position:absolute; top:40%; left:50%; transform:translateX(-50%);
+        background:white; padding:20px; border-radius:15px; display:none; text-align:center;
+    }
+    .gameover button{
+        padding:10px 20px; margin:8px; font-size:16px; border:none; border-radius:8px; cursor:pointer;
+    }
+
+    /* START SCREEN */
+    #startScreen{
+        position:absolute; width:100%; height:100vh; background:rgba(0,0,0,0.8);
+        color:white; display:flex; align-items:center; justify-content:center; flex-direction:column; z-index:999;
+    }
+    #startScreen button{
+        padding:12px 25px; font-size:16px; border:none; border-radius:10px;
+        background:cyan; cursor:pointer; margin-top:10px;
+    }
+</style>
+</head>
+<body>
+
+<!-- START SCREEN -->
+<div id="startScreen">
+    <h1>Cyan Runner</h1>
+    <p>Choose Music Before Start 🎵</p>
+    <input type="file" id="musicFile" accept="audio/*">
+    <button onclick="startGame()">▶ Start Game</button>
+</div>
+
+<div class="game">
+    <div class="road" id="road"></div>
+    <div class="player" id="player">🧑‍🚀</div>
+   
+    <div class="ui">Score: <span id="score">0</span></div>
+    <div class="level-box">Level: <span id="level">1</span></div>
+   
+    <div class="gameover" id="gameover">
+        <h2>Game Over</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <button onclick="playAgain()">▶ Play Again</button>
+        <button onclick="location.reload()">Choose New Music</button>
+    </div>
+</div>
+
+<audio id="music" loop></audio>
+
+<script>
+let player = document.getElementById("player");
+let scoreEl = document.getElementById("score");
+let levelEl = document.getElementById("level");
+let gameover = document.getElementById("gameover");
+let finalScoreEl = document.getElementById("finalScore");
+let music = document.getElementById("music");
+let musicFile = document.getElementById("musicFile");
+
+let y = 0, velocity = 0, gravity = 0.7;
+let jumping = false;
+let obstacles = [];
+let score = 0, level = 1, speed = 7;
+let running = false;
+let groundLevel = 120;
+let currentMusicURL = null;   // ← Important: saves the music
+
+// START GAME (First time only)
+function startGame(){
+    let file = musicFile.files[0];
+    if(!file){ 
+        alert("Hitamo indirimbo mbere!"); 
+        return; 
+    }
+   
+    currentMusicURL = URL.createObjectURL(file);
+    music.src = currentMusicURL;
+    music.play();
+   
+    document.getElementById("startScreen").style.display = "none";
+    resetGameVariables();
+    running = true;
+    update();
+    setInterval(spawn, 900);
+}
+
+// PLAY AGAIN (same music)
+function playAgain(){
+    gameover.style.display = "none";
+    resetGameVariables();
+    music.currentTime = 0;   // restart music from beginning
+    music.play();
+    running = true;
+    update();
+}
+
+// Reset all game values
+function resetGameVariables(){
+    score = 0;
+    level = 1;
+    speed = 7;
+    y = 0;
+    velocity = 0;
+    jumping = false;
+    obstacles.forEach(o => o.el.remove());
+    obstacles = [];
+    
+    scoreEl.innerText = "0";
+    levelEl.innerText = "1";
+}
+
+// CONTROLS
+document.addEventListener("keydown", e => { if(e.code === "Space") jump(); });
+document.addEventListener("click", jump);
+
+function jump(){
+    if(jumping || !running) return;
+    velocity = 17;
+    jumping = true;
+}
+
+// GAME LOOP
+function update(){
+    if(!running) return;
+
+    velocity -= gravity;
+    y += velocity;
+    if(y <= 0){ y = 0; velocity = 0; jumping = false; }
+   
+    player.style.bottom = (groundLevel + y) + "px";
+
+    for(let i = obstacles.length - 1; i >= 0; i--){
+        let o = obstacles[i];
+        o.x -= speed;
+        o.el.style.left = o.x + "px";
+
+        // Collision
+        if(o.type === "obstacle" && o.x < 130 && o.x > 50 && y < 50){
+            endGame();
+        }
+        if(o.type === "hole" && o.x < 130 && o.x > 40 && y < 10){
+            endGame();
+        }
+        if(o.type === "hill" && o.x < 130 && o.x > 40 && y < 60){
+            if(y < 30) endGame();
+        }
+
+        // Remove + Score
+        if(o.x < -150){
+            o.el.remove();
+            obstacles.splice(i,1);
+            score++;
+            scoreEl.innerText = score;
+
+            if(score % 8 === 0){
+                level++;
+                levelEl.innerText = level;
+                speed = Math.min(12, 6 + level);
+            }
+        }
+    }
+    requestAnimationFrame(update);
+}
+
+// SPAWN
+function spawn(){
+    if(!running) return;
+    let type = "obstacle";
+    let rand = Math.random();
+
+    if(level >= 7){
+        if(rand < 0.35) type = "hole";
+        else if(rand < 0.65) type = "hill";
+    }
+
+    let obs = document.createElement("div");
+    obs.classList.add(type === "hole" ? "hole" : type === "hill" ? "hill" : "obstacle");
+    document.querySelector(".game").appendChild(obs);
+   
+    obstacles.push({ x: window.innerWidth + 50, el: obs, type: type });
+}
+
+function endGame(){
+    running = false;
+    music.pause();
+    finalScoreEl.innerText = score;
+    gameover.style.display = "block";
+}
+</script>
+</body>
+</html>
